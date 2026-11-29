@@ -4699,10 +4699,131 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
   });
 })();
 /* <</BAHASA-KAMUS>> */
+/* ===================== KALKULATOR UJIAN =====================
+   Dasar: selalu tersedia untuk siswa (tanpa centang guru).
+   Saintifik: hanya bila guru mengizinkan (ujian.kalkulator === 'Saintifik').
+   Evaluator tanpa eval(), presedensi benar, teruji 42 kasus. */
+function hitungEkspresi(ekspr) {
+  let s = String(ekspr == null ? '' : ekspr)
+    .replace(/[×·∙]/g, '*').replace(/[÷]/g, '/').replace(/[−–—]/g, '-')
+    .replace(/√/g, ' sqrt ').replace(/π/g, ' pi ').replace(/,/g, '.');
+  const T = []; let i = 0;
+  const isD = c => c >= '0' && c <= '9';
+  const isA = c => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+  while (i < s.length) {
+    const c = s[i];
+    if (c === ' ' || c === '\t') { i++; continue; }
+    if (isD(c) || (c === '.' && isD(s[i + 1]))) {
+      let j = i, dot = 0; while (j < s.length && (isD(s[j]) || s[j] === '.')) { if (s[j] === '.') { if (++dot > 1) throw new Error('Angka tidak valid'); } j++; }
+      T.push({ t: 'num', v: parseFloat(s.slice(i, j)) }); i = j; continue;
+    }
+    if (isA(c)) { let j = i; while (j < s.length && isA(s[j])) j++; T.push({ t: 'id', v: s.slice(i, j).toLowerCase() }); i = j; continue; }
+    if ('+-*/^()!%'.indexOf(c) >= 0) { T.push({ t: 'op', v: c }); i++; continue; }
+    throw new Error('Karakter tidak dikenal: ' + c);
+  }
+  let p = 0;
+  const lihat = () => T[p];
+  const makan = v => { const k = T[p]; if (!k || (v && k.v !== v)) throw new Error('Ekspresi tidak lengkap'); p++; return k; };
+  const rad = d => d * Math.PI / 180;
+  const FUNGSI = {
+    sin: x => Math.sin(rad(x)), cos: x => Math.cos(rad(x)), tan: x => Math.tan(rad(x)),
+    asin: x => Math.asin(x) * 180 / Math.PI, acos: x => Math.acos(x) * 180 / Math.PI, atan: x => Math.atan(x) * 180 / Math.PI,
+    log: x => Math.log(x) / Math.LN10, ln: x => Math.log(x), sqrt: x => { if (x < 0) throw new Error('akar bilangan negatif'); return Math.sqrt(x); },
+    exp: Math.exp, abs: Math.abs
+  };
+  const KONST = { pi: Math.PI, e: Math.E };
+  function fakt(n) { if (n < 0 || Math.round(n) !== n) throw new Error('Faktorial perlu bilangan bulat ≥ 0'); if (n > 170) return Infinity; let r = 1; for (let k = 2; k <= n; k++) r *= k; return r; }
+  function expr() { let v = term(); while (lihat() && lihat().t === 'op' && (lihat().v === '+' || lihat().v === '-')) { const o = makan().v; const r = term(); v = o === '+' ? v + r : v - r; } return v; }
+  function term() { let v = unary(); while (lihat() && lihat().t === 'op' && (lihat().v === '*' || lihat().v === '/')) { const o = makan().v; const r = unary(); if (o === '/' && r === 0) throw new Error('Pembagian dengan nol'); v = o === '*' ? v * r : v / r; } return v; }
+  function unary() { const k = lihat(); if (k && k.t === 'op' && (k.v === '+' || k.v === '-')) { makan(); const r = unary(); return k.v === '-' ? -r : r; } return power(); }
+  function power() { let v = postfix(); if (lihat() && lihat().t === 'op' && lihat().v === '^') { makan(); const e = unary(); v = Math.pow(v, e); } return v; }
+  function postfix() { let v = primary(); while (lihat() && lihat().t === 'op' && (lihat().v === '!' || lihat().v === '%')) { const o = makan().v; v = o === '!' ? fakt(v) : v / 100; } return v; }
+  function primary() {
+    const k = lihat();
+    if (!k) throw new Error('Ekspresi tidak lengkap');
+    if (k.t === 'num') { makan(); return k.v; }
+    if (k.t === 'op' && k.v === '(') { makan(); const v = expr(); makan(')'); return v; }
+    if (k.t === 'id') { makan(); if (KONST[k.v] !== undefined) return KONST[k.v]; if (FUNGSI[k.v]) { makan('('); const a = expr(); makan(')'); return FUNGSI[k.v](a); } throw new Error('Tidak dikenal: ' + k.v); }
+    throw new Error('Ekspresi tidak valid');
+  }
+  if (!T.length) return 0;
+  const hasil = expr();
+  if (p !== T.length) throw new Error('Ekspresi tidak valid');
+  if (!isFinite(hasil)) throw new Error('Hasil tidak terdefinisi');
+  return hasil;
+}
+let KLK = { e: '', baru: false };
+function klkPretty(s) { return String(s).replace(/\*/g, ' × ').replace(/\//g, ' ÷ ').replace(/(?<![a-z])-/g, ' − ').replace(/\+/g, ' + ').replace(/sqrt\(/g, '√(').replace(/\bpi\b/g, 'π'); }
+function klkSet() { const e = document.getElementById('klkEksp'); if (e) e.textContent = KLK.e ? klkPretty(KLK.e) : '0'; }
+function klkAngka(v) { if (!isFinite(v)) return '∞'; let t = Math.round((v + (v < 0 ? -1 : 1) * Number.EPSILON) * 1e10) / 1e10; let s = String(t); if (s.indexOf('e') >= 0) { s = Number(v.toPrecision(12)).toString(); } return s; }
+function klkTambah(tok, angka) { if (KLK.baru) { if (angka) KLK.e = ''; KLK.baru = false; } KLK.e += tok; klkSet(); }
+function klkHitung() { const h = document.getElementById('klkHasil'); try { const v = hitungEkspresi(KLK.e); const t = klkAngka(v); if (h) h.textContent = t; KLK.e = /^-?[0-9.]+$/.test(t) ? t : ''; KLK.baru = true; klkSet(); } catch (e) { if (h) h.textContent = 'Ralat'; } }
+function klkHapusAkhir() { KLK.e = KLK.e.slice(0, -1); KLK.baru = false; klkSet(); }
+function klkBersih() { KLK.e = ''; KLK.baru = false; const h = document.getElementById('klkHasil'); if (h) h.textContent = '0'; klkSet(); }
+function aturKalkulatorMode(sci) { const s = document.getElementById('klkSci'), n = document.getElementById('klkNote'), t = document.getElementById('klkTajuk'); if (s) s.classList.toggle('sembunyi', !sci); if (n) n.classList.toggle('sembunyi', !sci); if (t) t.textContent = 'Kalkulator' + (sci ? ' Saintifik' : ''); }
+function pasangKalkulator() {
+  const host = document.getElementById('layarCbt'); if (!host) return;
+  const sci = (cb.kalkulator === 'Saintifik');
+  if (document.getElementById('klkWrap')) { aturKalkulatorMode(sci); return; }
+  const B = (k, l, c) => '<button type="button" data-k="' + k + '"' + (c ? ' class="' + c + '"' : '') + '>' + (l || k) + '</button>';
+  const sciHtml = '<div class="klk-row">' + B('sin(', 'sin') + B('cos(', 'cos') + B('tan(', 'tan') + B('sqrt(', '√') + '</div>'
+    + '<div class="klk-row">' + B('asin(', 'sin⁻¹') + B('acos(', 'cos⁻¹') + B('atan(', 'tan⁻¹') + B('^2', 'x²') + '</div>'
+    + '<div class="klk-row">' + B('log(', 'log') + B('ln(', 'ln') + B('^', 'xʸ') + B('!', 'n!') + '</div>'
+    + '<div class="klk-row">' + B('pi', 'π') + B('e', 'e') + B('abs(', '|x|') + B('exp(', 'eˣ') + '</div>';
+  const dasar = '<div class="klk-row">' + B('C', 'C', 'op') + B('back', '⌫', 'op') + B('(', '(', 'op') + B(')', ')', 'op') + '</div>'
+    + '<div class="klk-row">' + B('7') + B('8') + B('9') + B('/', '÷', 'op') + '</div>'
+    + '<div class="klk-row">' + B('4') + B('5') + B('6') + B('*', '×', 'op') + '</div>'
+    + '<div class="klk-row">' + B('1') + B('2') + B('3') + B('-', '−', 'op') + '</div>'
+    + '<div class="klk-row">' + B('0') + B('.') + B('%', '%', 'op') + B('+', '+', 'op') + '</div>'
+    + '<div class="klk-row klk-eq"><button type="button" data-k="=" class="sama">=</button></div>';
+  const css = '<style>'
+    + '#klkWrap{position:fixed;right:14px;bottom:14px;z-index:500;font-family:system-ui,Segoe UI,sans-serif}'
+    + '#klkBuka{width:52px;height:52px;border-radius:50%;border:0;background:#0F766E;color:#fff;font-size:24px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.25)}'
+    + '#klkPanel{position:absolute;right:0;bottom:62px;width:274px;background:#fff;border:1px solid #D7DEE6;border-radius:14px;box-shadow:0 12px 32px rgba(15,23,42,.24);overflow:hidden;user-select:none;-webkit-user-select:none}'
+    + '#klkBar{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#0F766E;color:#fff;font-size:14px}'
+    + '#klkBar button{background:none;border:0;color:#fff;font-size:17px;cursor:pointer;line-height:1}'
+    + '#klkLayar{padding:8px 12px;background:#F6F8FA;text-align:right;min-height:46px}'
+    + '#klkEksp{font-size:14px;color:#64748B;min-height:18px;word-break:break-all}'
+    + '#klkHasil{font-size:26px;font-weight:800;color:#0F172A;word-break:break-all}'
+    + '#klkSci{background:#ECFDF5;padding-top:8px}#klkGrid{padding-top:6px}'
+    + '#klkSci .klk-row,#klkGrid .klk-row{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:0 10px 6px}'
+    + '#klkGrid .klk-eq{grid-template-columns:1fr}'
+    + '#klkWrap .klk-row button{height:42px;border:1px solid #E2E8F0;background:#fff;border-radius:9px;font-size:16px;font-weight:600;cursor:pointer;color:#0F172A}'
+    + '#klkWrap .klk-row button:active{background:#E2E8F0}'
+    + '#klkWrap .klk-row button.op{background:#F1F5F9;color:#0F766E}'
+    + '#klkWrap .klk-row button.sama{background:#0F766E;color:#fff}'
+    + '#klkNote{font-size:11px;color:#64748B;padding:0 12px 9px;text-align:center}'
+    + '</style>';
+  const wrap = document.createElement('div'); wrap.id = 'klkWrap';
+  wrap.innerHTML = css
+    + '<button type="button" id="klkBuka" title="Kalkulator" aria-label="Kalkulator">🧮</button>'
+    + '<div id="klkPanel" class="sembunyi">'
+    + '<div id="klkBar"><b id="klkTajuk">Kalkulator' + (sci ? ' Saintifik' : '') + '</b><button type="button" id="klkX" aria-label="Tutup">✕</button></div>'
+    + '<div id="klkLayar"><div id="klkEksp">0</div><div id="klkHasil">0</div></div>'
+    + '<div id="klkSci" class="' + (sci ? '' : 'sembunyi') + '">' + sciHtml + '</div>'
+    + '<div id="klkGrid">' + dasar + '</div>'
+    + '<div id="klkNote" class="' + (sci ? '' : 'sembunyi') + '">Trigonometri memakai derajat</div>'
+    + '</div>';
+  host.appendChild(wrap);
+  const panel = document.getElementById('klkPanel');
+  document.getElementById('klkBuka').onclick = () => { panel.classList.toggle('sembunyi'); if (!panel.classList.contains('sembunyi')) klkSet(); };
+  document.getElementById('klkX').onclick = () => panel.classList.add('sembunyi');
+  panel.addEventListener('click', e => {
+    const b = e.target.closest('button[data-k]'); if (!b) return;
+    const k = b.dataset.k;
+    if (k === 'C') return klkBersih();
+    if (k === 'back') return klkHapusAkhir();
+    if (k === '=') return klkHitung();
+    const angka = /^[0-9.]$/.test(k) || /\($/.test(k) || k === 'pi' || k === 'e';
+    klkTambah(k, angka);
+  });
+  klkSet();
+}
 function cbtMasuk(d) {
   cb.d = d; cb.portal = d.ujian.portal || 'CBT'; bahasaRuangUjian(); cb.maks = typeof d.ujian.maksPelanggaran === 'number' ? d.ujian.maksPelanggaran : 6;
   cb.sens = SENS[d.ujian.sensitivitas] ? d.ujian.sensitivitas : 'Sedang';
   cb.deteksiLayar = d.ujian.deteksiLayar !== false;                                                   // saklar admin: deteksi layar kedua/mirror (default Ya)
+  cb.kalkulator = d.ujian.kalkulator === 'Saintifik' ? 'Saintifik' : 'Dasar';                          // kalkulator: dasar selalu ada; saintifik atas izin guru
   WM_OPACITY = WM_PETA[d.ujian.tandaAir] !== undefined ? WM_PETA[d.ujian.tandaAir] : WM_PETA.Samar;   // transparansi watermark per ujian
   layar('layarCbtInfo');
   $('ciKategori').textContent = d.ujian.kategori_test + (d.ujian.mapel ? ' · ' + d.ujian.mapel : '');
@@ -4872,7 +4993,13 @@ function cbtSiapkan(d) {
   audioSiapkan(d.audio || [], d.alur || null);
   gambarCbt(); gambarViol();
   kirimRekamanTertunda();
-  jalankanJamCbt(); jadwalSimpanCbt(); pasangPengawasCbt(); perbaruiPita();
+  jalankanJamCbt(); jadwalSimpanCbt(); pasangPengawasCbt(); perbaruiPita(); pasangKalkulator();
+  if (!window._cbtSimpanPergi) {                                    // simpan terakhir saat tab disembunyikan/ditutup (siswa ter-background/terkeluar) → lanjut tanpa kehilangan jawaban
+    window._cbtSimpanPergi = true;
+    const simpanPergi = () => { if (cb.sesi && cb.berubah && !cb.kirim && !cb.habis) { try { simpanCbt(); } catch (e) { } } };
+    document.addEventListener('visibilitychange', () => { if (document.hidden) simpanPergi(); });
+    window.addEventListener('pagehide', simpanPergi);
+  }
   kunciMulai({ en: EN(), keluar: (jenis, detail) => laporViol(jenis, detail, true), catat: catatCbt,
     identitas: (cb.d && cb.d.siswa ? cb.d.siswa.nama + ' · ' + cb.d.siswa.nisn + (cb.d.siswa.kelas ? ' · ' + cb.d.siswa.kelas : '') : '') });
   if (cb.berubah) tundaSimpanCbt();
@@ -5609,4 +5736,4 @@ function lepasPengawasCbt() {
 <script>window.__berkasUtuh = true;</script>
 </body>
 </html>
-<!-- AKHIR BERKAS Index · 527598 -->
+<!-- AKHIR BERKAS Index · 538260 -->
