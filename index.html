@@ -4763,6 +4763,7 @@ function klkBersih() { KLK.e = ''; KLK.baru = false; const h = document.getEleme
 function aturKalkulatorMode(sci) { const s = document.getElementById('klkSci'), n = document.getElementById('klkNote'), t = document.getElementById('klkTajuk'); if (s) s.classList.toggle('sembunyi', !sci); if (n) n.classList.toggle('sembunyi', !sci); if (t) t.textContent = 'Kalkulator' + (sci ? ' Saintifik' : ''); }
 function pasangKalkulator() {
   const host = document.getElementById('layarCbt'); if (!host) return;
+  if (cb.kalkulator === 'Mati') { const w0 = document.getElementById('klkWrap'); if (w0) w0.remove(); return; }   // guru mematikan kalkulator untuk ujian ini
   const sci = (cb.kalkulator === 'Saintifik');
   if (document.getElementById('klkWrap')) { aturKalkulatorMode(sci); return; }
   const B = (k, l, c) => '<button type="button" data-k="' + k + '"' + (c ? ' class="' + c + '"' : '') + '>' + (l || k) + '</button>';
@@ -4823,7 +4824,7 @@ function cbtMasuk(d) {
   cb.d = d; cb.portal = d.ujian.portal || 'CBT'; bahasaRuangUjian(); cb.maks = typeof d.ujian.maksPelanggaran === 'number' ? d.ujian.maksPelanggaran : 6;
   cb.sens = SENS[d.ujian.sensitivitas] ? d.ujian.sensitivitas : 'Sedang';
   cb.deteksiLayar = d.ujian.deteksiLayar !== false;                                                   // saklar admin: deteksi layar kedua/mirror (default Ya)
-  cb.kalkulator = d.ujian.kalkulator === 'Saintifik' ? 'Saintifik' : 'Dasar';                          // kalkulator: dasar selalu ada; saintifik atas izin guru
+  cb.kalkulator = ['Mati', 'Saintifik', 'Dasar'].indexOf(d.ujian.kalkulator) >= 0 ? d.ujian.kalkulator : 'Dasar';   // kalkulator per ujian: Mati / Dasar / Saintifik (ditentukan guru)
   WM_OPACITY = WM_PETA[d.ujian.tandaAir] !== undefined ? WM_PETA[d.ujian.tandaAir] : WM_PETA.Samar;   // transparansi watermark per ujian
   layar('layarCbtInfo');
   $('ciKategori').textContent = d.ujian.kategori_test + (d.ujian.mapel ? ' · ' + d.ujian.mapel : '');
@@ -5736,4 +5737,4 @@ function lepasPengawasCbt() {
 <script>window.__berkasUtuh = true;</script>
 </body>
 </html>
-<!-- AKHIR BERKAS Index · 538260 -->
+<!-- AKHIR BERKAS Index · 538442 -->
