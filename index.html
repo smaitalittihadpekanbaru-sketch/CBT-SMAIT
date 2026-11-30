@@ -4998,7 +4998,12 @@ function cbtSiapkan(d) {
   if (!window._cbtSimpanPergi) {                                    // simpan terakhir saat tab disembunyikan/ditutup (siswa ter-background/terkeluar) → lanjut tanpa kehilangan jawaban
     window._cbtSimpanPergi = true;
     const simpanPergi = () => { if (cb.sesi && cb.berubah && !cb.kirim && !cb.habis) { try { simpanCbt(); } catch (e) { } } };
-    document.addEventListener('visibilitychange', () => { if (document.hidden) simpanPergi(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { simpanPergi(); return; }
+      // Kembali ke depan: iPad/ponsel sering MENJEDA timer saat di-background. Segera evaluasi ulang timer + tarik
+      // sisa waktu terbaru dari server → bila JAM AKHIR TERJADWAL sudah lewat saat di-background, langsung ter-submit.
+      if (cb.sesi && !cb.kirim && !cb.habis) { cb.terakhir = 0; try { jalankanJamCbt(); } catch (e) { } }
+    });
     window.addEventListener('pagehide', simpanPergi);
   }
   kunciMulai({ en: EN(), keluar: (jenis, detail) => laporViol(jenis, detail, true), catat: catatCbt,
@@ -5737,4 +5742,4 @@ function lepasPengawasCbt() {
 <script>window.__berkasUtuh = true;</script>
 </body>
 </html>
-<!-- AKHIR BERKAS Index · 538442 -->
+<!-- AKHIR BERKAS Index · 538806 -->
