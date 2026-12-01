@@ -4971,6 +4971,13 @@ async function cbtMulai(otomatis) {
     });
   } catch (e) {
     if (e.kode === 'PERANGKAT_LAIN') { $('pesanCbt').className = 'pesan galat'; $('pesanCbt').textContent = e.message; return; }   // jangan retry diam; tampilkan pesan + biarkan tombol untuk coba lagi setelah perangkat lain ditutup
+    if (e.kode === 'ABSEN') {                                   // belum dicentang hadir oleh pengawas → tampilkan pesan, JANGAN retry diam; biarkan tombol untuk coba lagi setelah dicentang
+      const p = $('pesanCbt'); p.className = 'pesan galat'; p.textContent = '🙋 ' + e.message;
+      const sp = document.createElement('span'); sp.style.cssText = 'display:block;font-size:13px;margin-top:4px';
+      sp.innerHTML = 'Lapor ke <b>pengawas ruang</b> agar mencentang kehadiran Anda, lalu tekan tombol masuk lagi.';
+      p.appendChild(sp);
+      return;
+    }
     if (otomatis && !e.akhir && e.kode !== 'TERKUNCI') {       // menyambung kembali setelah muat ulang: coba terus dengan tenang
       $('pesanCbt').className = 'pesan info'; $('pesanCbt').textContent = 'Menyambung kembali ke ujian… jawaban Anda aman tersimpan.';
       await tidur(3000 + Math.random() * 3000);
@@ -5766,4 +5773,4 @@ function lepasPengawasCbt() {
 <script>window.__berkasUtuh = true;</script>
 </body>
 </html>
-<!-- AKHIR BERKAS Index · 541128 -->
+<!-- AKHIR BERKAS Index · 541689 -->
