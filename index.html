@@ -1639,6 +1639,28 @@ function htmlRingkasLevel(nama, maks) {
 let seqSimpan = 0;
 function seqBaru() { seqSimpan = Math.max(seqSimpan + 1, Date.now()); return seqSimpan; }
 /** ID acak perangkat/peramban: urutan simpan dibandingkan per perangkat (jam perangkat yang berbeda tidak membuat simpanan ditolak). */
+// Lokasi perkiraan perangkat (berbasis IP) — NON-INTRUSIF: tanpa prompt GPS, sekali ambil per muat halaman, best-effort.
+let GEO = null, _geoJalan = false;
+function geoPerangkat() { return GEO; }
+async function ambilGeo() {
+  if (GEO || _geoJalan) return; _geoJalan = true;
+  try {
+    const c = new AbortController(); const t = setTimeout(() => c.abort(), 2800);
+    const r = await fetch('https://ipwho.is/', { signal: c.signal, cache: 'no-store' }); clearTimeout(t);
+    const d = await r.json();
+    if (d && d.success !== false) GEO = { ip: d.ip || '', kota: d.city || '', wil: d.region || '', lat: Number(d.latitude), lng: Number(d.longitude) };
+  } catch (e) { } finally { _geoJalan = false; }
+}
+// Penguncian saat akun terdeteksi aktif di perangkat lain (anti-joki): hentikan ujian di perangkat ini.
+function kunciPerangkatLain(msg) {
+  if (window._kunciLain) return; window._kunciLain = true;
+  try { cb.habis = true; clearInterval(cb.timer); } catch (e) { }
+  const p = document.getElementById('cbPanel'); if (p) p.style.pointerEvents = 'none';
+  const w = document.createElement('div');
+  w.style.cssText = 'position:fixed;inset:0;z-index:9500;background:rgba(15,23,42,.96);color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;font-family:system-ui,Segoe UI,sans-serif';
+  w.innerHTML = '<div style="max-width:440px"><div style="font-size:44px">🔒</div><h2 style="margin:12px 0">Perangkat lain sedang aktif</h2><p style="font-size:15px;line-height:1.6;color:#CBD5E1">' + (msg || 'Akun Anda sedang mengerjakan ujian di perangkat lain. Ujian hanya boleh dikerjakan pada SATU perangkat.') + '</p><p style="font-size:13px;color:#94A3B8">Tutup aplikasi ujian di perangkat lain, lalu muat ulang halaman ini untuk melanjutkan di perangkat ini.</p><button onclick="location.reload()" style="margin-top:16px;background:#0F766E;color:#fff;border:0;border-radius:10px;padding:12px 22px;font-weight:700;font-size:15px;cursor:pointer">Muat ulang</button></div>';
+  document.body.appendChild(w);
+}
 function idPerangkat() {
   try { let v = localStorage.getItem('cbt_dev'); if (!v) { v = Math.random().toString(36).slice(2, 12) + Date.now().toString(36); localStorage.setItem('cbt_dev', v); } return v; }
   catch (e) { return window.__dev || (window.__dev = Math.random().toString(36).slice(2, 12)); }
@@ -4944,10 +4966,11 @@ async function cbtMulai(otomatis) {
         const tunda = Math.round(Math.random() * 20);           // 500 peserta tidak membuat sesi pada detik yang sama
         for (let i = tunda; i > 0; i--) { tombol.textContent = 'Menyiapkan ruang ujian… ' + i; await tidur(1000); }
       }
-      const d = await api('cbtMulai', Object.assign({ ua: navigator.userAgent }, kred));
+      const d = await api('cbtMulai', Object.assign({ ua: navigator.userAgent, dev: idPerangkat(), geo: geoPerangkat() }, kred));
       cbtSiapkan(d);
     });
   } catch (e) {
+    if (e.kode === 'PERANGKAT_LAIN') { $('pesanCbt').className = 'pesan galat'; $('pesanCbt').textContent = e.message; return; }   // jangan retry diam; tampilkan pesan + biarkan tombol untuk coba lagi setelah perangkat lain ditutup
     if (otomatis && !e.akhir && e.kode !== 'TERKUNCI') {       // menyambung kembali setelah muat ulang: coba terus dengan tenang
       $('pesanCbt').className = 'pesan info'; $('pesanCbt').textContent = 'Menyambung kembali ke ujian… jawaban Anda aman tersimpan.';
       await tidur(3000 + Math.random() * 3000);
@@ -4994,7 +5017,7 @@ function cbtSiapkan(d) {
   audioSiapkan(d.audio || [], d.alur || null);
   gambarCbt(); gambarViol();
   kirimRekamanTertunda();
-  jalankanJamCbt(); jadwalSimpanCbt(); pasangPengawasCbt(); perbaruiPita(); pasangKalkulator();
+  jalankanJamCbt(); jadwalSimpanCbt(); pasangPengawasCbt(); perbaruiPita(); pasangKalkulator(); ambilGeo();
   if (!window._cbtSimpanPergi) {                                    // simpan terakhir saat tab disembunyikan/ditutup (siswa ter-background/terkeluar) → lanjut tanpa kehilangan jawaban
     window._cbtSimpanPergi = true;
     const simpanPergi = () => { if (cb.sesi && cb.berubah && !cb.kirim && !cb.habis) { try { simpanCbt(); } catch (e) { } } };
@@ -5198,7 +5221,7 @@ async function simpanCbt() {
   const violKirim = cb.violTunda.slice();
   $('cbSimpan').className = 'ket'; $('cbSimpan').textContent = EN() ? 'Saving…' : 'Menyimpan…';
   try {
-    const d = await api('cbtSimpan', { sesiId: cb.sesi, jawaban: cb.jawaban, ragu: cb.ragu, seq: seqBaru(), dev: idPerangkat(), viol: violKirim, subtes: cb.subtes ? cb.subtes.i : undefined }, { coba: 2, diam: true, batasMs: 25000 });
+    const d = await api('cbtSimpan', { sesiId: cb.sesi, jawaban: cb.jawaban, ragu: cb.ragu, seq: seqBaru(), dev: idPerangkat(), geo: geoPerangkat(), viol: violKirim, subtes: cb.subtes ? cb.subtes.i : undefined }, { coba: 2, diam: true, batasMs: 25000 });
     if (violKirim.length) { cb.violTunda = cb.violTunda.filter(v => !violKirim.some(x => x.vid === v.vid)); simpanViolTunda(); }
     cb.terakhir = Date.now();
     if (d.status === 'Terminated') { cbtTerkunci(); return; }
@@ -5213,6 +5236,7 @@ async function simpanCbt() {
     $('cbSimpan').textContent = (EN() ? '✓ Saved at ' : '✓ Tersimpan pukul ') + String(w.getHours()).padStart(2, '0') + '.' + String(w.getMinutes()).padStart(2, '0');
   } catch (e) {
     if (ada) cb.berubah = true;
+    if (e.kode === 'PERANGKAT_LAIN') { kunciPerangkatLain(e.message); return; }   // akun dipakai bersamaan di perangkat lain → kunci perangkat ini
     $('cbSimpan').className = 'ket status-tunda';
     $('cbSimpan').textContent = EN() ? '✓ Answers safe on this device · syncing automatically' : '✓ Jawaban aman di perangkat · disinkronkan otomatis';
   } finally {
@@ -5344,7 +5368,7 @@ async function pulihkanUjianCbt(pesan) {
 }
 /** Ambil ulang keadaan ujian dari server (subtes & sisa waktu yang berlaku). */
 async function sinkronUlangCbt() {
-  try { const d = await api('cbtMulai', Object.assign({ ua: navigator.userAgent }, kred), { coba: 4, diam: true }); cbtSiapkan(d); }
+  try { const d = await api('cbtMulai', Object.assign({ ua: navigator.userAgent, dev: idPerangkat(), geo: geoPerangkat() }, kred), { coba: 4, diam: true }); cbtSiapkan(d); }
   catch (e) { jalankanJamCbt(); jadwalSimpanCbt(); }
 }
 /** Subtes berurutan: akhiri subtes ini → layar jeda singkat → subtes berikutnya. Dicoba ulang otomatis bila server sibuk. */
@@ -5742,4 +5766,4 @@ function lepasPengawasCbt() {
 <script>window.__berkasUtuh = true;</script>
 </body>
 </html>
-<!-- AKHIR BERKAS Index · 538806 -->
+<!-- AKHIR BERKAS Index · 541128 -->
