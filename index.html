@@ -2950,7 +2950,7 @@ const LABEL_VIOL = {
   SCREENSHOT: ['Tangkapan layar (screenshot) atau mencetak halaman ujian', 'Screenshot or printing the test page']
 };
 const cb = { d: null, sesi: null, soal: [], jawaban: {}, ragu: {}, idx: 0, deadline: 0, timer: null, simpanH: null, jedaH: null, violTunda: [],
-  berubah: false, terakhir: 0, kirim: false, simpanJalan: false, total: 0, maks: 6, fs: false, violT: 0, habis: false, portal: 'CBT', subtes: null, kirimAwal: true };
+  berubah: false, terakhir: 0, kirim: false, simpanJalan: false, total: 0, maks: 6, fs: false, violT: 0, habis: false, portal: 'CBT', subtes: null, kirimAwal: true, mediaTimer: null, mediaVer: '' };
 /** Bahasa ruang ujian: pilihan siswa; bila belum memilih → IELTS/SAT/TOEFL English, TOAFL Arab, lainnya Indonesia. */
 /** Bahasa label ruang ujian: TOAFL selalu Arab & IELTS/TOEFL/SAT selalu Inggris (format asli tes); ujian lain mengikuti pilihan bahasa siswa. */
 function bahasaUjian() { if (cb.portal === 'TOAFL') return 'ar'; if (PORTAL_EN.indexOf(cb.portal) >= 0) return 'en'; const p = typeof BHS !== 'undefined' ? BHS.dipilih : null; return p || 'id'; }
@@ -4985,7 +4985,7 @@ async function tesMikrofon() {
 $('btnTesMic').onclick = tesMikrofon;
 $('btnCbtHasilKeluar').onclick = keluarCbt;
 function keluarCbt() {
-  lepasPengawasCbt(); kunciSelesai(); audioHenti(); if (REKAM.rec) hentiRekam();
+  lepasPengawasCbt(); kunciSelesai(); audioHenti(); hentiPantauMediaCbt(); if (REKAM.rec) hentiRekam();
   sessionStorage.clear();
   kred = null; cb.d = null; cb.sesi = null;
   $('inNisn').value = ''; $('inKode').value = ''; $('inPin').value = '';
@@ -5033,7 +5033,7 @@ function bahasaRuangUjian() {                       // TOAFL: antarmuka ruang uj
 }
 function bahasaKembali() { if (typeof aturBahasa !== 'function') return; const b = BHS.dipilih || 'id'; if (BHS.aktif !== b) aturBahasa(b, false); }
 function cbtSiapkan(d) {
-  cb.sesi = d.sesiId; cb.soal = d.soal; cb.jawaban = d.jawaban || {}; cb.ragu = d.ragu || {}; cb.idx = 0;
+  cb.sesi = d.sesiId; cb.soal = d.soal; cb.jawaban = d.jawaban || {}; cb.ragu = d.ragu || {}; cb.idx = 0; cb.mediaVer = '';
   cb.deadline = Date.now() + d.sisaDetik * 1000; cb.total = d.total || 0; cb.maks = typeof d.maks === 'number' ? d.maks : cb.maks;
   cb.subtes = d.subtes || null; cb.kirimAwal = !(d.ujian && d.ujian.kirimAwal === false); cb.lanjutJalan = false;
   cb.portal = d.ujian.portal || cb.portal; cb.kirim = false; cb.habis = false; cb.berubah = false; cb.terakhir = Date.now();
@@ -5061,7 +5061,7 @@ function cbtSiapkan(d) {
   audioSiapkan(d.audio || [], d.alur || null);
   gambarCbt(); gambarViol();
   kirimRekamanTertunda();
-  jalankanJamCbt(); jadwalSimpanCbt(); pasangPengawasCbt(); perbaruiPita(); pasangKalkulator(); ambilGeo();
+  jalankanJamCbt(); jadwalSimpanCbt(); pasangPengawasCbt(); perbaruiPita(); pasangKalkulator(); ambilGeo(); mulaiPantauMediaCbt();
   if (!window._cbtSimpanPergi) {                                    // simpan terakhir saat tab disembunyikan/ditutup (siswa ter-background/terkeluar) → lanjut tanpa kehilangan jawaban
     window._cbtSimpanPergi = true;
     const simpanPergi = () => { if (cb.sesi && cb.berubah && !cb.kirim && !cb.habis) { try { simpanCbt(); } catch (e) { } } };
@@ -5184,6 +5184,48 @@ function hitungKata() {
   const n = Array.from(els).reduce((a, el) => a + (el.value.trim() ? el.value.trim().split(/\s+/).length : 0), 0);
   $('cbKata').textContent = T('kata') + ': ' + n;
 }
+
+/* ===== PEMBARUAN GAMBAR LANGSUNG =====
+   Foto soal yang diperbarui guru saat ujian berjalan langsung masuk ke siswa tanpa perlu segarkan.
+   Ringan: server hanya mengirim data bila ada perubahan; jawaban/ketikan siswa tidak terganggu. */
+async function pantauMediaCbt() {
+  if (!cb.sesi || cb.kirim || cb.habis || !daring()) return;
+  let d;
+  try { d = await api('cbtGambar', { sesiId: cb.sesi, ver: cb.mediaVer || '' }, { coba: 1, diam: true, batasMs: 15000 }); }
+  catch (e) { return; }
+  if (!d) return;
+  if (!d.ganti || !d.media) { if (d.ver) cb.mediaVer = d.ver; return; }
+  const sig = s => (s.media || '') + '|' + (s.media2 || '') + '|' + (s.opsi ? s.opsi.map(o => o.key + (o.img || '')).join(',') : '');
+  const ubah = [];
+  cb.soal.forEach(function (s) {
+    const mm = d.media[s.qid]; if (!mm) return;
+    const lama = sig(s);
+    s.media = mm.media || null;
+    s.media2 = mm.media2 || null;
+    if (s.opsi) s.opsi.forEach(function (o) { o.img = (mm.opsi && mm.opsi[o.key]) || null; });
+    if (sig(s) !== lama) ubah.push(s.qid);
+  });
+  cb.mediaVer = d.ver;
+  if (!ubah.length) return;                           // hanya versi yang berubah (mis. soal lain), yang tampil tidak terpengaruh
+  const cur = cb.soal[cb.idx];
+  if (cur && ubah.indexOf(cur.qid) >= 0) {            // soal yang SEDANG dibuka ikut berubah → render ulang tanpa kehilangan jawaban/ketikan
+    const a = document.activeElement;
+    const fokus = a && (a.id === 'cbIsian' || a.id === 'cbEsai' || (a.classList && a.classList.contains('esai-bagian')))
+      ? { id: a.id, b: a.dataset ? a.dataset.b : null, s: a.selectionStart, e: a.selectionEnd } : null;
+    gambarCbt();
+    if (fokus) {
+      const el = fokus.b != null ? document.querySelector('#cbSoal .esai-bagian[data-b="' + fokus.b + '"]') : document.getElementById(fokus.id);
+      if (el) { try { el.focus(); el.setSelectionRange(fokus.s, fokus.e); } catch (x) { } }
+    }
+    try { kabar(EN() ? 'A question image was updated.' : 'Gambar soal diperbarui.'); } catch (e) { }
+  }
+}
+function mulaiPantauMediaCbt() {
+  hentiPantauMediaCbt();
+  cb.mediaTimer = setInterval(function () { pantauMediaCbt().catch(function () { }); }, 20000);
+  setTimeout(function () { pantauMediaCbt().catch(function () { }); }, 8000);   // cek awal lebih cepat
+}
+function hentiPantauMediaCbt() { if (cb.mediaTimer) { clearInterval(cb.mediaTimer); cb.mediaTimer = null; } }
 
 function gambarNomorCbt() {
   $('cbNomor').innerHTML = cb.soal.map((q, i) => {
@@ -5565,7 +5607,7 @@ function gambarHasilCbt(h, otomatis) {
 }
 
 function cbtTerkunci() {
-  cb.kirim = true; clearInterval(cb.timer); clearTimeout(cb.simpanH);
+  cb.kirim = true; clearInterval(cb.timer); clearTimeout(cb.simpanH); hentiPantauMediaCbt();
   lepasPengawasCbt(); kunciSelesai(); audioHenti(); if (REKAM.rec) hentiRekam();
   sessionStorage.removeItem('cbt_aktif');
   $('tiraiViol').classList.add('sembunyi');
@@ -5810,4 +5852,4 @@ function lepasPengawasCbt() {
 <script>window.__berkasUtuh = true;</script>
 </body>
 </html>
-<!-- AKHIR BERKAS Index · 544614 -->
+<!-- AKHIR BERKAS Index · 547129 -->
