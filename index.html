@@ -425,6 +425,9 @@ body:has(#layarMasuk.sembunyi) #pilihBahasaApung{display:none}
 .cbt[data-portal="UTBK"]{--pt:#0F4C81;--pt-muda:#E7EEF7;--pt-tua:#0B355B}
 .cbt .ujian-bar{background:var(--pt-tua)}
 .cbt .jam{background:rgba(255,255,255,.14)}
+.btn-segar{background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:7px 13px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;line-height:1;display:inline-flex;align-items:center;gap:5px}
+.btn-segar:hover{background:rgba(255,255,255,.27)}
+.btn-segar:disabled{opacity:.6;cursor:default}
 .cbt-tabs{display:flex;gap:4px;flex:1;justify-content:center;flex-wrap:wrap;min-width:0}
 .cbt-tabs button{border:0;border-radius:6px;padding:5px 11px;font-size:12.5px;font-weight:600;background:rgba(255,255,255,.12);color:#E5E7EB}
 .cbt-tabs button.aktif{background:#fff;color:var(--pt-tua)}
@@ -744,6 +747,7 @@ sup.rm-sup,sub.rm-sub{font-size:.72em;line-height:0}
       <div class="kecil" id="uPeserta">—</div>
     </div>
     <div class="langkah" id="uLangkah"></div>
+    <button type="button" id="btnSegarkanTO" class="btn-segar" title="Muat ulang ujian tanpa keluar — jawaban & waktu tetap aman">🔄 Segarkan</button>
     <div class="jam" id="uJam" aria-live="off">--:--</div>
   </div></div>
 
@@ -861,6 +865,7 @@ sup.rm-sup,sub.rm-sub{font-size:.72em;line-height:0}
   <div class="ujian-bar"><div class="ujian-bar-isi">
     <div style="display:flex;gap:10px;align-items:center;min-width:0"><img data-logo class="logo-bar" alt=""><div style="min-width:0"><div class="subtes" id="cbJudul">—</div><div class="kecil" id="cbNama">—</div></div></div>
     <div class="cbt-tabs" id="cbTabs"></div>
+    <button type="button" id="btnSegarkanCbt" class="btn-segar" title="Muat ulang ujian tanpa keluar — jawaban & waktu tetap aman">🔄 Segarkan</button>
     <div style="text-align:right"><div class="kecil" id="cbLabelWaktu">Sisa waktu</div><div class="jam" id="cbJam">--:--</div></div>
   </div>
   <div id="cbAudioBar" class="audio-bar sembunyi" role="status">
@@ -2211,6 +2216,19 @@ $('btnKeluar').onclick = async () => {
   $('barisPin').classList.add('sembunyi'); $('pesanMasuk').className = 'pesan';
   layar('layarMasuk');
 };
+
+/* === Tombol SEGARKAN di dalam ujian: muat ulang tanpa keluar/login lagi ===
+   Aman: jawaban ditulis ke perangkat tiap perubahan & sisa waktu dijaga server,
+   jadi saat halaman dimuat ulang sesi langsung tersambung kembali utuh. */
+let _segarJalan = false;
+async function segarkanUjian() {
+  if (_segarJalan) return; _segarJalan = true;
+  document.querySelectorAll('.btn-segar').forEach(b => { b.disabled = true; b.textContent = '⏳'; });
+  try { if (typeof cb !== 'undefined' && cb && cb.sesi && !cb.kirim && !cb.habis && typeof simpanCbt === 'function') await simpanCbt(); } catch (e) { }
+  try { if (typeof simpanJawaban === 'function' && typeof sesi !== 'undefined' && sesi) await simpanJawaban(); } catch (e) { }
+  setTimeout(() => { try { location.reload(); } catch (e) { location.href = location.href; } }, 80);
+}
+['btnSegarkanCbt', 'btnSegarkanTO'].forEach(id => { const b = $(id); if (b) b.onclick = segarkanUjian; });
 
 /* ======================= 3. UJIAN ================================ */
 async function mulaiUjian(paketId, subtesId, tombol, opsi) {
